@@ -1,0 +1,21 @@
+# ==============================================================================
+# /etc/freeradius/3.0/clients.conf (Plantilla sanitizada)
+# Practica 6 - Redes Inalambricas (Universidad de Cuenca)
+# ==============================================================================
+
+client localhost {
+    ipaddr = 127.0.0.1
+    proto = *
+    secret = testing123
+    require_message_authenticator = no
+    nas_type = other
+}
+
+# Punto de Acceso TP-Link Archer AX12 (Authenticator 802.1X)
+client ap_archer_ax12 {
+    ipaddr = 192.168.0.1
+    secret = <SHARED_SECRET_AP>
+    nas_type = other
+    require_message_authenticator = yes
+    shortname = archer-ax12-grupo3
+}

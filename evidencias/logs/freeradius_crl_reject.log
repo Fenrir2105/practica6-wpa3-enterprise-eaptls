@@ -1,0 +1,13 @@
+(30) Received Access-Request Id 75 from 192.168.0.1:49210 to 192.168.0.184:1812 length 178
+(30)   User-Name = "estudiante2"
+(30)   NAS-IP-Address = 192.168.0.1
+(30)   Calling-Station-Id = "96-DF-CB-66-3F-EB"
+...
+(33) eap_tls: [tls] Peer certificate verification: depth=1, /C=EC/O=UCuenca-Lab/CN=CA-Redes-Inalambricas
+(33) eap_tls: [tls] Peer certificate verification: depth=0, /C=EC/O=UCuenca-Lab/CN=cliente2
+(33) ERROR: eap_tls: [tls] --> verify error:num=23:certificate revoked
+(33) ERROR: eap_tls: [tls] TLS Alert write:fatal:certificate revoked
+(33) eap: Sending EAP Failure (code 4) ID 5 length 4
+(33) Sent Access-Reject Id 79 from 192.168.0.184:1812 to 192.168.0.1:49210 length 44
+(33)   EAP-Message = 0x04050004
+(33) Finished request

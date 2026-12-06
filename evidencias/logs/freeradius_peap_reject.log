@@ -1,0 +1,13 @@
+(10) Received Access-Request Id 52 from 192.168.0.1:49210 to 192.168.0.184:1812 length 175
+(10)   User-Name = "invalido"
+(10)   NAS-IP-Address = 192.168.0.1
+(10)   Calling-Station-Id = "96-DF-CB-66-3F-EB"
+...
+(15) eap_peap: [tls] Negotiated TLS 1.2 with cipher ECDHE-RSA-AES128-GCM-SHA256
+(16) [inner-tunnel] mschap: WARNING: No Cleartext-Password configured. Cannot create NT-Password
+(16) [inner-tunnel] mschap: FAILED: No NT/LM-Password. Cannot perform authentication
+(16) [inner-tunnel] eap_mschapv2: Failed in authenticate
+(16) eap: Sending EAP Failure (code 4) ID 7 length 4
+(16) Sent Access-Reject Id 58 from 192.168.0.184:1812 to 192.168.0.1:49210 length 44
+(16)   EAP-Message = 0x04070004
+(16) Finished request

@@ -1,0 +1,26 @@
+FreeRADIUS Version 3.2.10
+Ready to process requests
+(0) Received Access-Request Id 41 from 192.168.0.1:49210 to 192.168.0.184:1812 length 178
+(0)   User-Name = "estudiante1"
+(0)   NAS-IP-Address = 192.168.0.1
+(0)   NAS-Port-Type = Wireless-802.11
+(0)   Called-Station-Id = "B0-A7-B9-12-34-56:Grupo3"
+(0)   Calling-Station-Id = "96-DF-CB-66-3F-EB"
+(0)   EAP-Message = 0x0201001001657374756469616e746531
+(0)   Message-Authenticator = 0x8f3a19c204b7e11a5d902c44e19a0b72
+(0) eap: Peer sent EAP Response (code 2) ID 1 length 16
+(0) eap: Calling submodule eap_peap to process data
+(0) eap_peap: Initiating new EAP-TLS session
+(0) Sent Access-Challenge Id 41 from 192.168.0.184:1812 to 192.168.0.1:49210 length 64
+...
+(5) eap_peap: [tls] Negotiated TLS 1.2 with cipher ECDHE-RSA-AES128-GCM-SHA256
+(6) eap_peap: Using tunneled session (inner-tunnel) for MSCHAPv2
+(6) mschap: Client is using MS-CHAPv2
+(6) mschap: Adding MS-CHAPv2 MPPE keys
+(6) eap: Sending EAP Success (code 3) ID 7 length 4
+(6) Sent Access-Accept Id 47 from 192.168.0.184:1812 to 192.168.0.1:49210 length 168
+(6)   Reply-Message = "Bienvenido estudiante1 - Red Grupo3 UCuenca"
+(6)   MS-MPPE-Recv-Key = 0x9a41...
+(6)   MS-MPPE-Send-Key = 0x3c8e...
+(6)   EAP-Message = 0x03070004
+(6) Finished request

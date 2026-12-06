@@ -1,0 +1,14 @@
+Certificate Revocation List (CRL):
+        Version 2 (0x1)
+        Signature Algorithm: sha256WithRSAEncryption
+        Issuer: C = EC, O = UCuenca-Lab, CN = CA-Redes-Inalambricas
+        Last Update: Dec  5 16:10:00 2026 GMT
+        Next Update: Jan  4 16:10:00 2027 GMT
+        CRL extensions:
+            X509v3 Authority Key Identifier:
+                keyid:7A:41:9C:10:E2:88:3F:51:B0:12:4D:8E:99:C3:01:44:2B:6F:11:09
+            X509v3 CRL Number:
+                4097
+Revoked Certificates:
+    Serial Number: 1002
+        Revocation Date: Dec  5 16:08:42 2026 GMT

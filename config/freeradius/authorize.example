@@ -1,0 +1,10 @@
+# ==============================================================================
+# /etc/freeradius/3.0/mods-config/files/authorize (o /etc/freeradius/3.0/users)
+# Usuarios de prueba para PEAP-MSCHAPv2 y atributos de respuesta RADIUS
+# ==============================================================================
+
+estudiante1 Cleartext-Password := "<PASSWORD_ESTUDIANTE1>"
+    Reply-Message := "Bienvenido estudiante1 - Red Grupo3 UCuenca"
+
+estudiante2 Cleartext-Password := "<PASSWORD_ESTUDIANTE2>"
+    Reply-Message := "Bienvenido estudiante2 - Red Grupo3 UCuenca"

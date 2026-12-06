@@ -1,0 +1,15 @@
+(20) Received Access-Request Id 64 from 192.168.0.1:49210 to 192.168.0.184:1812 length 178
+(20)   User-Name = "estudiante2"
+(20)   NAS-IP-Address = 192.168.0.1
+(20)   Calling-Station-Id = "96-DF-CB-66-3F-EB"
+...
+(23) eap_tls: [tls] Peer certificate verification: depth=1, /C=EC/O=UCuenca-Lab/CN=CA-Redes-Inalambricas
+(23) eap_tls: [tls] Peer certificate verification: depth=0, /C=EC/O=UCuenca-Lab/CN=cliente2
+(23) eap_tls: [tls] TLS_accept: SSLv3/TLS write finished
+(24) eap_tls: [tls] Negotiated TLS 1.2 with cipher ECDHE-RSA-AES128-GCM-SHA256
+(24) eap: Sending EAP Success (code 3) ID 6 length 4
+(24) Sent Access-Accept Id 69 from 192.168.0.184:1812 to 192.168.0.1:49210 length 132
+(24)   MS-MPPE-Recv-Key = 0x71b2...
+(24)   MS-MPPE-Send-Key = 0x54d9...
+(24)   EAP-Message = 0x03060004
+(24) Finished request

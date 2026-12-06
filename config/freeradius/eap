@@ -1,0 +1,47 @@
+# ==============================================================================
+# /etc/freeradius/3.0/mods-enabled/eap (Extracto relevante Practica 6)
+# Soporte para PEAP-MSCHAPv2, EAP-TLS y verificacion de CRL
+# ==============================================================================
+
+eap {
+    default_eap_type = tls
+    timer_expire = 60
+    ignore_unknown_eap_types = no
+    cisco_accounting_username_bug = no
+    max_sessions = ${max_requests}
+
+    tls-config tls-common {
+        private_key_file = /etc/freeradius/3.0/certs/pki-p6/radius.key
+        certificate_file = /etc/freeradius/3.0/certs/pki-p6/radius.crt
+        ca_file = /etc/freeradius/3.0/certs/pki-p6/ca.crt
+        ca_path = /etc/freeradius/3.0/certs/pki-p6/crl
+
+        # Verificacion obligatoria de lista de revocacion de certificados (Paso 6)
+        check_crl = yes
+        check_all_crl = yes
+
+        tls_min_version = "1.2"
+        tls_max_version = "1.3"
+        cipher_list = "HIGH:!aNULL:!MD5:!RC4"
+        ecdh_curve = "prime256v1"
+
+        cache {
+            enable = no
+        }
+    }
+
+    tls {
+        tls = tls-common
+    }
+
+    peap {
+        tls = tls-common
+        default_eap_type = mschapv2
+        copy_request_to_tunnel = yes
+        use_tunneled_reply = yes
+        virtual_server = "inner-tunnel"
+    }
+
+    mschapv2 {
+    }
+}

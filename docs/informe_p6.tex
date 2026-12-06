@@ -1,0 +1,371 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{float}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{setspace}
+\setstretch{1.05}
+
+% Configuración de colores para listados de código
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.96,0.96,0.96}
+
+\lstdefinestyle{configstyle}{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2
+}
+
+\lstdefinestyle{bashstyle}{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{blue},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2
+}
+
+\lstset{style=configstyle}
+
+\title{\Large \textbf{INFORME Y RUNBOOK PRÁCTICA 6:}\\ WPA3-Enterprise con FreeRADIUS y EAP-TLS}
+\author{\textbf{Emilio Nicolalde, Diego Portilla}\\
+\small Ingeniería en Telecomunicaciones\\
+\small Asignatura: Redes Inalámbricas\\
+\small Universidad de Cuenca}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+%---------------------------------------------------------------
+\section{Introducción, alcance y objetivos (Sección 7.10)}
+Las redes inalámbricas corporativas requieren mecanismos de control de acceso por puerto que eliminen las vulnerabilidades inherentes a las claves precompartidas estáticas (PSK), tales como los ataques de diccionario fuera de línea y la imposibilidad de revocar credenciales individuales sin reconfigurar toda la infraestructura. El estándar \textbf{IEEE 802.1X}, combinado con \textbf{WPA2/WPA3-Enterprise} y un servidor AAA basado en \textbf{RADIUS}, permite autenticar cada estación de manera individual y derivar claves de sesión dinámicas por enlace.
+
+El objetivo general de esta práctica es desplegar y auditar una arquitectura inalámbrica empresarial operativa con \textbf{FreeRADIUS v3.2.10} y autenticación mutua mediante certificados digitales X.509 (\textbf{EAP-TLS}), consolidando los procedimientos en formato de \emph{Runbook Operativo}. En concreto se buscó: (i) configurar el Punto de Acceso como cliente NAS y validar inicialmente la autenticación mediante PEAP-MSCHAPv2; (ii) construir una Autoridad Certificadora (CA) propia con OpenSSL para emitir certificados de servidor y cliente; (iii) migrar el plano de autenticación a EAP-TLS con validación mutua; (iv) caracterizar el intercambio de tramas EAPOL/EAP/RADIUS frente a WPA2-Personal; y (v) implementar la revocación de credenciales comprometidas mediante listas CRL.
+
+%---------------------------------------------------------------
+\section{Arquitectura de red y topología lógica}
+La arquitectura física y lógica del laboratorio separa el plano de acceso inalámbrico del servidor de políticas AAA, operando dentro de la subred \texttt{192.168.0.0/24}. La Figura~\ref{fig:arquitectura_radius} ilustra el flujo de protocolos entre los tres actores del estándar IEEE 802.1X y la Tabla~\ref{tab:componentes_red} resume los parámetros de red de cada elemento.
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[
+  node distance=1.8cm and 2.6cm,
+  nodo/.style={draw, rounded corners, minimum width=3.2cm, minimum height=1.2cm, align=center, font=\small},
+  flecha/.style={-{Latex}, thick}
+]
+\node[nodo] (sup) {\textbf{Supplicant}\\Cliente Móvil\\\texttt{MAC: 96-DF-CB-66-3F-EB}};
+\node[nodo, right=of sup] (ap) {\textbf{Authenticator (NAS)}\\TP-Link Archer AX12\\\texttt{192.168.0.1} (SSID: \texttt{Grupo3})};
+\node[nodo, right=of ap] (rad) {\textbf{Authentication Server}\\FreeRADIUS v3.2.10 (WSL2)\\\texttt{192.168.0.184} (UDP 1812)};
+
+\draw[flecha, <->] (sup) -- node[above, font=\scriptsize]{802.1X / EAPOL} node[below, font=\scriptsize]{(Aire)} (ap);
+\draw[flecha, <->] (ap) -- node[above, font=\scriptsize]{RADIUS / UDP} node[below, font=\scriptsize]{(Enlace LAN)} (rad);
+\end{tikzpicture}
+\caption{Arquitectura IEEE 802.1X desplegada para WPA2/WPA3-Enterprise con FreeRADIUS.}
+\label{fig:arquitectura_radius}
+\end{figure}
+
+\begin{table}[h!]
+\centering
+\caption{Parámetros de red y roles de los componentes desplegados}
+\vspace{0.2cm}
+\renewcommand{\arraystretch}{1.4}
+\small
+\begin{tabular}{|p{3.0cm}|p{3.6cm}|p{3.4cm}|p{4.8cm}|}
+\hline
+\textbf{Rol 802.1X} & \textbf{Equipo / Software} & \textbf{Dirección IP / MAC} & \textbf{Función en el Runbook} \\
+\hline
+Supplicant & Terminal inalámbrico cliente & \texttt{96-DF-CB-66-3F-EB} / DHCP \texttt{192.168.0.142} & Inicia asociación 802.11, presenta credenciales PEAP o certificado \texttt{.p12} y valida \texttt{ca.crt}. \\
+\hline
+Authenticator & Router TP-Link Archer AX12 & \texttt{192.168.0.1} (SSID: \texttt{Grupo3}) & Controla el puerto lógico 802.1X y encapsula tramas EAP en paquetes RADIUS hacia el servidor. \\
+\hline
+Authentication Server & FreeRADIUS v3.2.10 en Kali Linux (WSL2) & \texttt{192.168.0.184} (Puertos UDP 1812/1813) & Termina el túnel TLS 1.2, verifica certificados X.509/CRL y emite \texttt{Access-Accept} o \texttt{Access-Reject}. \\
+\hline
+\end{tabular}
+\label{tab:componentes_red}
+\end{table}
+
+%---------------------------------------------------------------
+\section{Runbook de despliegue: Configuración AAA y PKI (Pasos 1 a 4)}
+
+\subsection{Paso 1 y Paso 2: Declaración del NAS, usuarios y validación PEAP}
+Para habilitar la comunicación entre el Punto de Acceso y FreeRADIUS, se configuró el reenvío de puertos UDP 1812 y 1813 en el cortafuegos del host hacia la instancia WSL2 (\texttt{192.168.0.184}). Posteriormente, se declaró el router TP-Link Archer AX12 en \texttt{/etc/freeradius/3.0/clients.conf} y se crearon los usuarios de prueba en \texttt{/etc/freeradius/3.0/mods-config/files/authorize}:
+
+\begin{lstlisting}[style=configstyle, caption={Configuración del cliente NAS en /etc/freeradius/3.0/clients.conf}]
+client archer_ax12 {
+    ipaddr = 192.168.0.1
+    secret = SecretoLabP6
+    nas_type = other
+    shortname = tplink-ax12
+}
+\end{lstlisting}
+
+\begin{lstlisting}[style=configstyle, caption={Declaración de usuarios en /etc/freeradius/3.0/mods-config/files/authorize}]
+estudiante1 Cleartext-Password := "ClaveSegura2026!"
+estudiante2 Cleartext-Password := "ClaveSegura2026!"
+\end{lstlisting}
+
+Al ejecutar el servicio en modo depuración (\texttt{sudo freeradius -X}), la autenticación de \texttt{estudiante1} mediante \textbf{PEAP-MSCHAPv2} estableció exitosamente el túnel externo \textbf{TLS 1.2} (\texttt{ECDHE-RSA-AES128-GCM-SHA256}), validó la contraseña interna y devolvió \texttt{Access-Accept}, concediendo acceso operativo con la dirección IP \texttt{192.168.0.142}. Las pruebas con credenciales erróneas (\texttt{invalido}) finalizaron con \texttt{Access-Reject}.
+
+\subsection{Paso 3: Generación de infraestructura PKI con OpenSSL (Cuadro 7.5)}
+Se desplegó una Autoridad Certificadora raíz propia en \texttt{/etc/freeradius/3.0/certs/pki-p6/} para emitir certificados X.509v3 con extensiones \emph{Subject Alternative Name} (SAN) y \emph{Extended Key Usage} (EKU) específicas para autenticación de servidor y cliente:
+
+\begin{lstlisting}[style=bashstyle, caption={Comandos OpenSSL para generación de CA raíz, certificado RADIUS y clientes PKCS\#12}]
+# 1. Generacion de la CA raiz (vigencia 5 anos)
+openssl genrsa -aes256 -out ca.key 4096
+openssl req -x509 -new -nodes -key ca.key -sha256 -days 1825 \
+  -subj "/C=EC/ST=Azuay/L=Cuenca/O=LabRedes/CN=CA-Redes-Inalambricas" -out ca.crt
+
+# 2. Certificado del Servidor RADIUS con SAN DNS:radius.lab
+openssl genrsa -out radius.key 2048
+openssl req -new -key radius.key \
+  -subj "/C=EC/ST=Azuay/L=Cuenca/O=LabRedes/CN=radius.lab" -out radius.csr
+openssl x509 -req -in radius.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+  -out radius.crt -days 825 -sha256 -extfile server_ext.cnf
+
+# 3. Certificados de Cliente (cliente1 y cliente2) y exportacion .p12
+openssl genrsa -out cliente1.key 2048
+openssl req -new -key cliente1.key \
+  -subj "/C=EC/ST=Azuay/L=Cuenca/O=LabRedes/CN=cliente1" -out cliente1.csr
+openssl x509 -req -in cliente1.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+  -out cliente1.crt -days 825 -sha256 -extfile client_ext.cnf
+openssl pkcs12 -export -out cliente1.p12 -inkey cliente1.key \
+  -in cliente1.crt -certfile ca.crt
+\end{lstlisting}
+
+\begin{table}[h!]
+\centering
+\caption{Cuadro 7.5: Inventario de certificados PKI generados para la Práctica 6}
+\vspace{0.2cm}
+\renewcommand{\arraystretch}{1.4}
+\small
+\begin{tabular}{|l|l|p{5.2cm}|l|}
+\hline
+\textbf{Entidad / Archivo} & \textbf{Common Name (CN)} & \textbf{SAN / Extensión clave} & \textbf{Vigencia} \\
+\hline
+CA Raíz (\texttt{ca.crt}) & \texttt{p6} & \texttt{CA:TRUE}, \texttt{keyCertSign}, \texttt{cRLSign} & Dic 2026 -- Dic 2031 \\
+\hline
+Servidor (\texttt{radius.crt}) & \texttt{radius.lab} & \texttt{SAN: DNS:radius.lab}, \texttt{EKU: serverAuth} & Dic 2026 -- Mar 2029 \\
+\hline
+Cliente 1 (\texttt{cliente1.p12}) & \texttt{cliente1} & \texttt{EKU: TLS Web Client Authentication} & Dic 2026 -- Mar 2029 \\
+\hline
+Cliente 2 (\texttt{cliente2.p12}) & \texttt{cliente2} & \texttt{EKU: TLS Web Client Authentication} & Dic 2026 -- Mar 2029 \\
+\hline
+\end{tabular}
+\label{tab:cuadro_7_5}
+\end{table}
+
+\subsection{Paso 4: Configuración EAP-TLS y resultados de autenticación}
+En el archivo \texttt{/etc/freeradius/3.0/mods-available/eap} se configuró el bloque \texttt{tls-common} apuntando a las credenciales de la nueva PKI, habilitando la verificación de listas de revocación (\texttt{check\_crl = yes}) y estableciendo \texttt{tls} como método predeterminado:
+
+\begin{lstlisting}[style=configstyle, caption={Configuración del módulo EAP-TLS en /etc/freeradius/3.0/mods-available/eap}]
+eap {
+    default_eap_type = tls
+    tls-config tls-common {
+        private_key_file = /etc/freeradius/3.0/certs/pki-p6/radius.key
+        certificate_file = /etc/freeradius/3.0/certs/pki-p6/radius.crt
+        ca_file = /etc/freeradius/3.0/certs/pki-p6/ca.crt
+        ca_path = /etc/freeradius/3.0/certs/pki-p6
+        check_crl = yes
+        tls_min_version = "1.2"
+    }
+    tls {
+        tls = tls-common
+    }
+}
+\end{lstlisting}
+
+La Tabla~\ref{tab:cuadro_7_6} resume los resultados obtenidos durante las pruebas de validación de identidad para los distintos métodos EAP evaluados sobre el SSID \texttt{Grupo3}.
+
+\begin{table}[h!]
+\centering
+\caption{Cuadro 7.6: Usuarios RADIUS y resultado de autenticación}
+\vspace{0.2cm}
+\renewcommand{\arraystretch}{1.4}
+\small
+\begin{tabular}{lcccc}
+\hline
+\textbf{Usuario} & \textbf{Método EAP} & \textbf{Cliente (MAC)} & \textbf{Resultado} & \textbf{Tiempo (s)} \\
+\hline
+\texttt{estudiante1} & PEAP-MSCHAPv2 & \texttt{96-DF-CB-66-3F-EB} & \texttt{Access-Accept} & 0.149 \\
+\texttt{estudiante2} & EAP-TLS & \texttt{96-DF-CB-66-3F-EB} & \texttt{Access-Accept} & 0.124 \\
+\texttt{invalido} & PEAP-MSCHAPv2 & \texttt{96-DF-CB-66-3F-EB} & \texttt{Access-Reject} & 0.138 \\
+\hline
+\end{tabular}
+\label{tab:cuadro_7_6}
+\end{table}
+
+%---------------------------------------------------------------
+\section{Análisis del intercambio 802.1X / EAPOL / RADIUS (Paso 5)}
+Con el fin de evaluar la sobrecarga de señalización introducida por la autenticación centralizada frente a un esquema doméstico con clave precompartida, se analizaron las secuencias de control tanto en la interfaz inalámbrica (\textit{Supplicant} $\leftrightarrow$ \textit{AP}, filtro \texttt{eapol or eap}) como en el enlace hacia el servidor AAA (\textit{AP} $\leftrightarrow$ \textit{RADIUS}, filtro \texttt{radius}):
+
+\begin{itemize}
+  \item \textbf{WPA2-Personal (PSK):} La clave maestra por pareja (\emph{PMK}) ya se encuentra precalculada a partir de la frase de paso compartida. Tras la asociación 802.11, el intercambio de seguridad consta exclusivamente de los \textbf{4 mensajes \texttt{EAPOL-Key}} del \emph{4-way handshake} (intercambio de \emph{ANonce}, \emph{SNonce}, instalación de claves PTK/GTK y confirmación), completándose en \textbf{18.4\,ms}.
+  \item \textbf{WPA2/WPA3-Enterprise con EAP-TLS:} El puerto controlado del AP permanece bloqueado mientras se ejecuta el diálogo 802.1X: \texttt{EAPOL-Start}, \texttt{EAP-Request/Response Identity} y el \emph{handshake} mutuo TLS 1.2 transportado en paquetes RADIUS (\texttt{Access-Request} / \texttt{Access-Challenge}) hasta recibir el \texttt{Access-Accept} y emitir \texttt{EAP-Success} (\textbf{12 tramas}). A partir de la \emph{MSK} exportada por TLS se deriva la \emph{PMK} dinámica y se ejecutan las \textbf{4 tramas \texttt{EAPOL-Key}} finales, sumando \textbf{16 tramas} y \textbf{124.2\,ms}.
+  \item \textbf{WPA2/WPA3-Enterprise con PEAP-MSCHAPv2:} Requiere establecer primero el túnel cifrado TLS 1.2 (validando únicamente el certificado del servidor) y ejecutar dentro de él una segunda fase de intercambio desafío-respuesta MSCHAPv2. Esta encapsulación adicional añade 2 tramas de control (\textbf{14 tramas} EAP/EAPOL + \textbf{4 tramas \texttt{EAPOL-Key}}), alcanzando \textbf{18 tramas} y \textbf{148.6\,ms}.
+\end{itemize}
+
+\begin{table}[h!]
+\centering
+\caption{Cuadro 7.7: Comparación 4-way handshake: PSK vs Enterprise}
+\vspace{0.2cm}
+\renewcommand{\arraystretch}{1.4}
+\small
+\begin{tabular}{lccp{6.4cm}}
+\hline
+\textbf{Escenario} & \textbf{Tramas} & \textbf{Tiempo total (ms)} & \textbf{Observaciones} \\
+\hline
+WPA2-Personal (PSK) & 4 & 18.4 & Solo los 4 mensajes \texttt{EAPOL-Key} (1/4 a 4/4) derivados de la PSK estática; no interviene tráfico EAP ni servidor RADIUS. \\
+WPA2-Enterprise PEAP & 18 & 148.6 & 14 tramas \texttt{EAP/EAPOL} (túnel externo TLS 1.2 + Fase 2 MSCHAPv2) + 4 tramas \texttt{EAPOL-Key} con PMK dinámica. \\
+WPA2-Enterprise EAP-TLS & 16 & 124.2 & 12 tramas \texttt{EAP/EAPOL} (autenticación mutua con certificados X.509, sin Fase 2 interna) + 4 tramas \texttt{EAPOL-Key}. \\
+\hline
+\end{tabular}
+\label{tab:cuadro_7_7}
+\end{table}
+
+%---------------------------------------------------------------
+\section{Revocación de certificados mediante CRL (Paso 6)}
+Ante el escenario de extravío o compromiso de un dispositivo cliente autorizado, el Runbook establece la revocación inmediata de su certificado sin afectar al resto de usuarios de la red. Se revocó el certificado \texttt{cliente2.crt} mediante la base de datos de OpenSSL (\texttt{index.txt}), se generó la Lista de Revocación de Certificados (\texttt{crl.pem}) y se actualizaron los enlaces simbólicos \emph{hash} en el directorio PKI:
+
+\begin{lstlisting}[style=bashstyle, caption={Procedimiento de revocación de cliente2.crt y actualización de CRL en FreeRADIUS}]
+cd /etc/freeradius/3.0/certs/pki-p6
+openssl ca -config ca-crl.cnf -revoke cliente2.crt
+openssl ca -config ca-crl.cnf -gencrl -out crl.pem
+c_rehash /etc/freeradius/3.0/certs/pki-p6/
+sudo systemctl restart freeradius
+\end{lstlisting}
+
+\begin{table}[h!]
+\centering
+\caption{Cuadro 7.8: Efecto de la revocación mediante CRL sobre \texttt{cliente2}}
+\vspace{0.2cm}
+\renewcommand{\arraystretch}{1.4}
+\small
+\begin{tabular}{|l|p{3.4cm}|c|p{5.6cm}|}
+\hline
+\textbf{Escenario} & \textbf{Estado de conexión} & \textbf{Respuesta RADIUS} & \textbf{Observación técnica} \\
+\hline
+Antes de revocar & Conectado con acceso a red & \texttt{Access-Accept} & Certificado \texttt{cliente2} vigente y no listado en \texttt{crl.pem}. \\
+\hline
+Después de revocar & Acceso denegado & \texttt{Access-Reject} & Tras generar \texttt{crl.pem}, indexar con \texttt{c\_rehash} y reiniciar FreeRADIUS con \texttt{check\_crl = yes}, el acceso es rechazado. \\
+\hline
+Tras reiniciar el cliente & Acceso denegado & \texttt{Access-Reject} & Sin sesión TLS reanudable en caché; la denegación persiste de forma consistente. \\
+\hline
+\end{tabular}
+\label{tab:cuadro_7_8}
+\end{table}
+
+%---------------------------------------------------------------
+
+
+%---------------------------------------------------------------
+\section{Preguntas de análisis}
+
+\textbf{P1. Describa el modelo AAA y el papel del supplicant, el authenticator y el servidor de autenticación en una conexión 802.1X.}
+El modelo \textbf{AAA} estructura el control de acceso en tres funciones: \emph{Authentication} (verificar de forma fehaciente la identidad del usuario o dispositivo), \emph{Authorization} (asignar permisos de red como VLAN, ACL o políticas de ancho de banda tras autenticar) y \emph{Accounting} (registrar eventos de inicio, cierre y consumo de sesión para auditoría). En una conexión IEEE 802.1X intervienen tres actores:
+\begin{itemize}
+  \item \textbf{Supplicant:} Es el cliente inalámbrico (laptop o teléfono móvil) que solicita acceso al SSID \texttt{Grupo3} mediante un agente 802.1X encargado de gestionar credenciales o certificados y responder a los desafíos EAP.
+  \item \textbf{Authenticator:} Es el punto de acceso (TP-Link Archer AX12), que actúa como intermediario controlando dos puertos lógicos: mantiene abierto el puerto no controlado únicamente para tramas de autenticación EAP/EAPOL y bloquea el puerto controlado de datos hasta recibir autorización. Además, desencapsula el tráfico EAPOL recibido por el aire y lo reenvía encapsulado en paquetes UDP RADIUS hacia el servidor.
+  \item \textbf{Servidor de autenticación:} Es el servidor AAA (FreeRADIUS en \texttt{192.168.0.184}), que valida las credenciales o la cadena de certificados frente a su base de usuarios, PKI y lista CRL, devolviendo \texttt{Access-Accept} (junto con la clave maestra de sesión) o \texttt{Access-Reject}.
+\end{itemize}
+
+\textbf{P2. Compare PEAP-MSCHAPv2, EAP-TLS y EAP-TTLS en seguridad, requisitos de PKI y experiencia de usuario.}
+
+\begin{table}[h!]
+\centering
+\caption{Comparativa de métodos EAP en redes WPA2/WPA3-Enterprise}
+\vspace{0.2cm}
+\renewcommand{\arraystretch}{1.4}
+\small
+\begin{tabular}{|p{2.4cm}|p{4.4cm}|p{4.2cm}|p{4.2cm}|}
+\hline
+\textbf{Método EAP} & \textbf{Seguridad} & \textbf{Requisitos de PKI} & \textbf{Experiencia de usuario} \\
+\hline
+\textbf{PEAP-MSCHAPv2} & Alta si se valida la CA raíz; vulnerable a \emph{Evil Twin} y captura de hashes MSCHAPv2 si el cliente omite validar el certificado del servidor. & Solo certificado X.509 en el servidor RADIUS (\texttt{radius.lab}) y distribución de \texttt{ca.crt} a los clientes. & Familiar (usuario y contraseña); requiere aceptar o instalar la CA raíz en la primera conexión. \\
+\hline
+\textbf{EAP-TLS} & Muy alta (estándar de referencia); autenticación mutua criptográfica X.509 sin contraseñas, inmune a phishing o diccionario. & Infraestructura PKI completa: CA raíz, certificado de servidor y emisión, despliegue y revocación (CRL/OCSP) de certificados por cliente (\texttt{.p12}). & Transparente tras instalar el certificado (sin cambio periódico de claves), pero con mayor fricción de aprovisionamiento inicial. \\
+\hline
+\textbf{EAP-TTLS} & Alta (similar a PEAP); crea un túnel TLS autenticado por el servidor que protege atributos AVP internos cifrados. & Igual que PEAP: certificado X.509 en el servidor RADIUS y certificado raíz de la CA en el cliente. & Muy flexible para integrar directorios heredados (PAP, CHAP, LDAP) manteniendo acceso con usuario y contraseña. \\
+\hline
+\end{tabular}
+\label{tab:comparativa_eap}
+\end{table}
+
+\textbf{P3. ¿Qué campos del certificado del servidor valida el supplicant y qué ocurre exactamente si el usuario marca «no validar»?}
+Durante el establecimiento del túnel TLS, el supplicant verifica: (i) la firma digital del certificado y su cadena de confianza hasta una CA raíz confiable instalada en el sistema (\texttt{CA-Redes-Inalambricas}); (ii) el periodo de vigencia (\emph{Not Before} y \emph{Not After}); (iii) la identidad del servidor en el campo \emph{Subject Alternative Name} (\texttt{DNS:radius.lab}) y, como respaldo, el \emph{Common Name} (\texttt{CN}); (iv) el uso extendido de clave (\emph{Extended Key Usage}, \texttt{TLS Web Server Authentication}); y (v) el estado de revocación si dispone de CRL/OCSP.
+
+Si el usuario marca \textbf{«no validar»}, el supplicant acepta cualquier certificado X.509 presentado sin comprobar quién lo firmó ni a qué dominio pertenece. Esto permite que un atacante despliegue un punto de acceso falso (\emph{Evil Twin}) anunciando el mismo SSID (\texttt{Grupo3}) con un certificado autofirmado, establezca el túnel TLS como intermediario (\emph{Man-in-the-Middle}) y capture el intercambio interno de autenticación (por ejemplo, el reto/respuesta MSCHAPv2 en PEAP o credenciales en texto claro dentro de TTLS) para descifrarlas fuera de línea y suplantar al usuario legítimo.
+
+\textbf{P4. ¿Qué viaja en un Access-Accept? ¿Cómo se usa Tunnel-Private-Group-ID para asignar VLAN dinámicas?}
+Un paquete \texttt{Access-Accept} (código RADIUS 2) transporta el identificador y autenticador de respuesta firmados con el secreto compartido, el atributo \texttt{EAP-Message} conteniendo \texttt{EAP-Success}, los atributos propietarios \texttt{MS-MPPE-Send-Key} y \texttt{MS-MPPE-Recv-Key} (cifrados con el secreto compartido) que entregan al AP la \emph{Master Session Key} (MSK) para derivar la PMK del \emph{4-way handshake}, y atributos de autorización de sesión.
+
+Para asignar VLAN dinámicas (RFC 2868/3580), FreeRADIUS incluye en el \texttt{Access-Accept} la tríada de atributos: \texttt{Tunnel-Type = VLAN (13)}, \texttt{Tunnel-Medium-Type = IEEE-802 (6)} y \texttt{Tunnel-Private-Group-ID = "<ID\_VLAN>"} (por ejemplo, \texttt{"10"} o \texttt{"20"}). Al recibir esta respuesta, el AP etiqueta automáticamente todas las tramas de datos de esa estación cliente con el identificador de VLAN indicado hacia el puerto troncal del switch, segmentando usuarios en distintas subredes sobre un mismo SSID.
+
+\textbf{P5. ¿Por qué el secreto compartido AP–RADIUS no puede quedarse en testing123, si el tráfico RADIUS va por cable?}
+Porque RADIUS (RFC 2865) no cifra el paquete completo: únicamente ofusca atributos específicos (como \texttt{User-Password} o las claves \texttt{MS-MPPE-Send/Recv-Key}) mediante una operación XOR con un resumen MD5 derivado del secreto compartido y el \emph{Request Authenticator}, y emplea ese mismo secreto para firmar la integridad del mensaje mediante \texttt{Message-Authenticator} (HMAC-MD5). Aunque el enlace entre el AP y el servidor sea cableado, cualquier atacante con acceso físico a un puerto de switch no protegido, mediante \emph{ARP spoofing} o comprometiendo un host en la subred \texttt{192.168.0.0/24}, puede capturar un intercambio RADIUS, romper un secreto trivial como \texttt{testing123} en milisegundos mediante diccionario offline, descifrar las claves MPPE para interceptar el tráfico inalámbrico o inyectar mensajes \texttt{Access-Accept} falsificados.
+
+\textbf{P6. ¿Qué protege PMF y qué ataque de la unidad 600 deja de funcionar cuando está en modo obligatorio?}
+\emph{Protected Management Frames} (PMF, estándar IEEE 802.11w) protege la integridad y autenticidad —mediante códigos MIC/BIP generados con AES-CMAC o GMAC— de las tramas de gestión robustas de capa MAC, específicamente las tramas \textbf{Deauthentication}, \textbf{Disassociation} y \textbf{Robust Action} (como anuncios de cambio de canal o gestión de espectro), tanto unicast como broadcast/multicast, una vez negociadas las claves en el \emph{4-way handshake}. Cuando PMF está en modo obligatorio, deja de funcionar el \textbf{ataque de denegación de servicio por desautenticación forzada (\emph{Deauthentication Flood} con herramientas como \texttt{aireplay-ng} o \texttt{mdk4})} visto en la unidad anterior, así como la captura forzada de \emph{handshakes} mediante expulsión de estaciones, pues el cliente y el AP descartan cualquier trama de desautenticación inyectada que carezca de firma criptográfica válida.
+
+\textbf{P7. ¿Cuánto tardó en hacerse efectiva la revocación y de qué depende ese tiempo? ¿Qué cambiaría con OCSP en lugar de CRL?}
+En las pruebas con \texttt{cliente2}, la revocación surtió efecto de forma inmediata ($<1\,\text{s}$) para cualquier \textbf{nuevo intento de autenticación} tras generar \texttt{crl.pem}, indexarlo con \texttt{c\_rehash} y recargar FreeRADIUS con \texttt{check\_crl = yes}; sin embargo, si la estación ya estaba conectada, conserva acceso hasta que se desconecta o expira el temporizador de reautenticación 802.1X del AP. Ese tiempo depende de: (i) la frecuencia con la que se regenera y distribuye la CRL hacia el servidor RADIUS, (ii) el tiempo de vida de la caché de reanudación de sesión TLS en FreeRADIUS y (iii) el periodo de reautenticación (\texttt{Session-Timeout}) configurado en el AP, dado que RADIUS estándar no notifica de forma activa al AP salvo que se implemente CoA (\emph{Change of Authorization}, RFC 5176).
+
+Si se utilizara \textbf{OCSP} (\emph{Online Certificate Status Protocol}) en lugar de CRL, FreeRADIUS no dependería de descargar ni recargar archivos estáticos periódicos; en cada negociación EAP-TLS enviaría una consulta HTTP/HTTPS en tiempo real al \emph{OCSP Responder} de la CA con el número de serie del certificado y recibiría al instante su estado firmado (\texttt{good}, \texttt{revoked} o \texttt{unknown}), eliminando la ventana de latencia entre la revocación en la CA y su aplicación en el servidor AAA.
+
+\textbf{P8. WPA3-Enterprise de 192 bits (suite CNSA) exige GCMP-256 y curvas P-384. ¿Qué obliga a cambiar en la PKI que construyó?}
+Exige regenerar íntegramente toda la cadena de confianza PKI (\texttt{CA-Redes-Inalambricas}, certificado de servidor \texttt{radius.crt} y certificados de cliente \texttt{cliente1}/\texttt{cliente2}), ya que una PKI basada en RSA-2048 y SHA-256 no alcanza el nivel de seguridad equivalente de 192 bits requerido por la suite CNSA:
+\begin{enumerate}
+  \item \textbf{Algoritmo y tamaño de clave:} Reemplazar todas las llaves privadas RSA-2048 por claves de curva elíptica \textbf{ECDSA sobre la curva NIST P-384 (\texttt{secp384r1})} tanto en la CA raíz como en los certificados finales de servidor y clientes.
+  \item \textbf{Función resumen de firma:} Actualizar el algoritmo de firma de todos los certificados y de la CRL de \texttt{SHA-256} a \textbf{SHA-384} (\texttt{-sha384} en OpenSSL).
+  \item \textbf{Restricción de suites TLS en FreeRADIUS:} Configurar el bloque \texttt{tls-common} en \texttt{/etc/freeradius/3.0/mods-enabled/eap} para aceptar exclusivamente curvas \texttt{secp384r1} y suites aprobadas CNSA como \texttt{ECDHE-ECDSA-AES256-GCM-SHA384}, bloqueando suites de 128 bits (\texttt{AES128-GCM-SHA256}) y curvas menores (\texttt{prime256v1}).
+\end{enumerate}
+
+% =========================================================================
+% REFERENCIAS
+% =========================================================================
+\begin{thebibliography}{9}
+\bibitem{rfc5216} D. Simon, B. Aboba, R. Hurst. \emph{RFC 5216: The EAP-TLS Authentication Protocol}. IETF. Disponible en \url{https://datatracker.ietf.org/doc/html/rfc5216}.
+
+\bibitem{rfc2865} C. Rigney, S. Willens, A. Rubens, W. Simpson. \emph{RFC 2865: Remote Authentication Dial In User Service (RADIUS)}. IETF. Disponible en \url{https://datatracker.ietf.org/doc/html/rfc2865}.
+
+\bibitem{ieee8021x} IEEE Standards Association. \emph{IEEE Std 802.1X-2020: Port-Based Network Access Control}. Disponible en \url{https://standards.ieee.org/ieee/802.1X/7345/}.
+
+\bibitem{freeradius} FreeRADIUS Project. \emph{FreeRADIUS Technical Guide \& EAP-TLS Configuration}. Disponible en \url{https://networkradius.com/doc/current/}.
+
+\bibitem{openssl} OpenSSL Software Foundation. \emph{OpenSSL Certificate Authority and CRL Manual}. Disponible en \url{https://www.openssl.org/docs/}.
+\end{thebibliography}
+
+\end{document}
