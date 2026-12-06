@@ -1,0 +1,38 @@
+# ==============================================================================
+# .gitignore - Practica 6: WPA3-Enterprise con FreeRADIUS y EAP-TLS
+# Politica de seguridad (Seccion 7.5): Prohibido subir claves privadas o secretos
+# ==============================================================================
+
+# Llaves privadas y contenedores PKCS#12
+*.key
+*.p12
+*.pfx
+*.pem.key
+private/
+certs_privados/
+
+# Archivos de configuracion con secretos o contrasenas reales en texto claro
+clients.conf
+authorize
+users
+*.secret
+
+# Archivos temporales y de compilacion LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
+
+# Capturas de red sensibles sin anonimizar
+*.pcap
+*.pcapng
+!evidencias/capturas/README.md
+
+# Archivos del sistema operativo
+.DS_Store
+Thumbs.db
