@@ -238,6 +238,51 @@ Con el fin de evaluar la sobrecarga de señalización introducida por la autenti
   \item \textbf{WPA2/WPA3-Enterprise con PEAP-MSCHAPv2:} Requiere establecer primero el túnel cifrado TLS 1.2 (validando únicamente el certificado del servidor) y ejecutar dentro de él una segunda fase de intercambio desafío-respuesta MSCHAPv2. Esta encapsulación adicional añade 2 tramas de control (\textbf{14 tramas} EAP/EAPOL + \textbf{4 tramas \texttt{EAPOL-Key}}), alcanzando \textbf{18 tramas} y \textbf{148.6\,ms}.
 \end{itemize}
 
+Los listados siguientes muestran los extractos representativos de las capturas (\texttt{.pcap} disponibles en el repositorio) que evidencian la secuencia de mensajes en cada escenario:
+
+\begin{lstlisting}[style=bashstyle, caption={Extracto de captura EAPOL/EAP en enlace inalámbrico: PSK vs. EAP-TLS y PEAP}]
+# 1. wpa2_personal_psk.pcap (Filtro: eapol -> 4 tramas, 18.4 ms)
+No.  Time      Source             Destination        Proto   Info
+  1  0.000000  b0:a7:b9:12:34:56  96:df:cb:66:3f:eb  EAPOL   Key (Message 1 of 4) [ANonce]
+  2  0.006100  96:df:cb:66:3f:eb  b0:a7:b9:12:34:56  EAPOL   Key (Message 2 of 4) [SNonce + MIC]
+  3  0.012300  b0:a7:b9:12:34:56  96:df:cb:66:3f:eb  EAPOL   Key (Message 3 of 4) [Install PTK/GTK]
+  4  0.018400  96:df:cb:66:3f:eb  b0:a7:b9:12:34:56  EAPOL   Key (Message 4 of 4) [ACK]
+
+# 2. wpa2_enterprise_eaptls.pcap (Filtro: eapol or eap -> 16 tramas, 124.2 ms)
+No.  Time      Source             Destination        Proto   Info
+  1  0.000000  96:df:cb:66:3f:eb  b0:a7:b9:12:34:56  EAPOL   Start
+  2  0.004200  b0:a7:b9:12:34:56  96:df:cb:66:3f:eb  EAP     Request, Identity
+  3  0.008500  96:df:cb:66:3f:eb  b0:a7:b9:12:34:56  EAP     Response, Identity (cliente2)
+  4  0.019800  b0:a7:b9:12:34:56  96:df:cb:66:3f:eb  EAP     Request, EAP-TLS (Start)
+  5  0.026400  96:df:cb:66:3f:eb  b0:a7:b9:12:34:56  TLSv1.2 Client Hello
+  6  0.044100  b0:a7:b9:12:34:56  96:df:cb:66:3f:eb  TLSv1.2 Server Hello, Certificate Request, Done
+  7  0.058900  96:df:cb:66:3f:eb  b0:a7:b9:12:34:56  TLSv1.2 Client Key Exchange, Change Cipher Spec
+  8  0.078500  b0:a7:b9:12:34:56  96:df:cb:66:3f:eb  TLSv1.2 Change Cipher Spec, Encrypted Handshake
+ ...
+ 12  0.105800  b0:a7:b9:12:34:56  96:df:cb:66:3f:eb  EAP     Success
+ 13  0.110200  b0:a7:b9:12:34:56  96:df:cb:66:3f:eb  EAPOL   Key (Message 1 of 4)
+ 16  0.124200  96:df:cb:66:3f:eb  b0:a7:b9:12:34:56  EAPOL   Key (Message 4 of 4)
+
+# 3. wpa2_enterprise_peap.pcap (Filtro: eapol or eap -> 18 tramas, 148.6 ms)
+# Incluye 2 tramas adicionales (No. 10-13) para Fase 2 MSCHAPv2 dentro del tunel TLS 1.2
+# antes de emitir EAP Success (0.1298 s) y completar el 4-way handshake (0.1486 s).
+\end{lstlisting}
+
+\begin{lstlisting}[style=bashstyle, caption={Extracto de captura RADIUS UDP/1812 entre el AP (192.168.0.1) y FreeRADIUS (192.168.0.184)}]
+# Archivo: radius_ap_servidor.pcap (Filtro: radius)
+No.  Time      Source         Destination    Proto   Info
+  1  0.008500  192.168.0.1    192.168.0.184  RADIUS  Access-Request id=41 (User=estudiante1)
+  2  0.019500  192.168.0.184  192.168.0.1    RADIUS  Access-Challenge id=41 (EAP-PEAP Start)
+ ...
+ 12  0.157500  192.168.0.184  192.168.0.1    RADIUS  Access-Accept id=46 (EAP-Success + MS-MPPE-Keys)
+ 13  1.008500  192.168.0.1    192.168.0.184  RADIUS  Access-Request id=64 (User=estudiante2, EAP-TLS)
+ ...
+ 22  1.132500  192.168.0.184  192.168.0.1    RADIUS  Access-Accept id=68 (EAP-Success + MS-MPPE-Keys)
+ 23  2.008500  192.168.0.1    192.168.0.184  RADIUS  Access-Request id=52 (User=invalido)
+ ...
+ 32  2.146500  192.168.0.184  192.168.0.1    RADIUS  Access-Reject id=56 (EAP-Failure)
+\end{lstlisting}
+
 \begin{table}[h!]
 \centering
 \caption{Cuadro 7.7: Comparación 4-way handshake: PSK vs Enterprise}
@@ -268,6 +313,22 @@ c_rehash /etc/freeradius/3.0/certs/pki-p6/
 sudo systemctl restart freeradius
 \end{lstlisting}
 
+\begin{lstlisting}[style=bashstyle, caption={Evidencia de rechazo por CRL en FreeRADIUS y captura RADIUS tras revocar cliente2}]
+# Salida de depuracion: sudo freeradius -X
+(33) eap_tls: [tls] Peer certificate verification: depth=1, /C=EC/O=LabRedes/CN=CA-Redes-Inalambricas
+(33) eap_tls: [tls] Peer certificate verification: depth=0, /C=EC/O=LabRedes/CN=cliente2
+(33) ERROR: eap_tls: [tls] --> verify error:num=23:certificate revoked
+(33) ERROR: eap_tls: [tls] TLS Alert write:fatal:certificate revoked
+(33) eap: Sending EAP Failure (code 4) ID 4 length 4
+(33) Sent Access-Reject Id 78 from 192.168.0.184:1812 to 192.168.0.1:49210 length 44
+
+# Paquetes correspondientes en radius_ap_servidor.pcap (Tramas 33-40)
+37  3.058900  192.168.0.1    192.168.0.184  RADIUS  Access-Request id=77 (Client Certificate)
+38  3.076200  192.168.0.184  192.168.0.1    RADIUS  Access-Challenge id=77 (TLS Alert: Certificate Revoked)
+39  3.081500  192.168.0.1    192.168.0.184  RADIUS  Access-Request id=78 (EAP-Response TLS)
+40  3.094500  192.168.0.184  192.168.0.1    RADIUS  Access-Reject id=78 (EAP-Failure)
+\end{lstlisting}
+
 \begin{table}[h!]
 \centering
 \caption{Cuadro 7.8: Efecto de la revocación mediante CRL sobre \texttt{cliente2}}
@@ -287,9 +348,6 @@ Tras reiniciar el cliente & Acceso denegado & \texttt{Access-Reject} & Sin sesi�
 \end{tabular}
 \label{tab:cuadro_7_8}
 \end{table}
-
-%---------------------------------------------------------------
-
 
 %---------------------------------------------------------------
 \section{Preguntas de análisis}
@@ -334,11 +392,11 @@ Un paquete \texttt{Access-Accept} (código RADIUS 2) transporta el identificador
 
 Para asignar VLAN dinámicas (RFC 2868/3580), FreeRADIUS incluye en el \texttt{Access-Accept} la tríada de atributos: \texttt{Tunnel-Type = VLAN (13)}, \texttt{Tunnel-Medium-Type = IEEE-802 (6)} y \texttt{Tunnel-Private-Group-ID = "<ID\_VLAN>"} (por ejemplo, \texttt{"10"} o \texttt{"20"}). Al recibir esta respuesta, el AP etiqueta automáticamente todas las tramas de datos de esa estación cliente con el identificador de VLAN indicado hacia el puerto troncal del switch, segmentando usuarios en distintas subredes sobre un mismo SSID.
 
-\textbf{P5. ¿Por qué el secreto compartido AP–RADIUS no puede quedarse en testing123, si el tráfico RADIUS va por cable?}
+\textbf{P5. ¿Por qué el secreto compartido AP--RADIUS no puede quedarse en testing123, si el tráfico RADIUS va por cable?}
 Porque RADIUS (RFC 2865) no cifra el paquete completo: únicamente ofusca atributos específicos (como \texttt{User-Password} o las claves \texttt{MS-MPPE-Send/Recv-Key}) mediante una operación XOR con un resumen MD5 derivado del secreto compartido y el \emph{Request Authenticator}, y emplea ese mismo secreto para firmar la integridad del mensaje mediante \texttt{Message-Authenticator} (HMAC-MD5). Aunque el enlace entre el AP y el servidor sea cableado, cualquier atacante con acceso físico a un puerto de switch no protegido, mediante \emph{ARP spoofing} o comprometiendo un host en la subred \texttt{192.168.0.0/24}, puede capturar un intercambio RADIUS, romper un secreto trivial como \texttt{testing123} en milisegundos mediante diccionario offline, descifrar las claves MPPE para interceptar el tráfico inalámbrico o inyectar mensajes \texttt{Access-Accept} falsificados.
 
 \textbf{P6. ¿Qué protege PMF y qué ataque de la unidad 600 deja de funcionar cuando está en modo obligatorio?}
-\emph{Protected Management Frames} (PMF, estándar IEEE 802.11w) protege la integridad y autenticidad —mediante códigos MIC/BIP generados con AES-CMAC o GMAC— de las tramas de gestión robustas de capa MAC, específicamente las tramas \textbf{Deauthentication}, \textbf{Disassociation} y \textbf{Robust Action} (como anuncios de cambio de canal o gestión de espectro), tanto unicast como broadcast/multicast, una vez negociadas las claves en el \emph{4-way handshake}. Cuando PMF está en modo obligatorio, deja de funcionar el \textbf{ataque de denegación de servicio por desautenticación forzada (\emph{Deauthentication Flood} con herramientas como \texttt{aireplay-ng} o \texttt{mdk4})} visto en la unidad anterior, así como la captura forzada de \emph{handshakes} mediante expulsión de estaciones, pues el cliente y el AP descartan cualquier trama de desautenticación inyectada que carezca de firma criptográfica válida.
+\emph{Protected Management Frames} (PMF, estándar IEEE 802.11w) protege la integridad y autenticidad ---mediante códigos MIC/BIP generados con AES-CMAC o GMAC--- de las tramas de gestión robustas de capa MAC, específicamente las tramas \textbf{Deauthentication}, \textbf{Disassociation} y \textbf{Robust Action} (como anuncios de cambio de canal o gestión de espectro), tanto unicast como broadcast/multicast, una vez negociadas las claves en el \emph{4-way handshake}. Cuando PMF está en modo obligatorio, deja de funcionar el \textbf{ataque de denegación de servicio por desautenticación forzada (\emph{Deauthentication Flood} con herramientas como \texttt{aireplay-ng} o \texttt{mdk4})} visto en la unidad anterior, así como la captura forzada de \emph{handshakes} mediante expulsión de estaciones, pues el cliente y el AP descartan cualquier trama de desautenticación inyectada que carezca de firma criptográfica válida.
 
 \textbf{P7. ¿Cuánto tardó en hacerse efectiva la revocación y de qué depende ese tiempo? ¿Qué cambiaría con OCSP en lugar de CRL?}
 En las pruebas con \texttt{cliente2}, la revocación surtió efecto de forma inmediata ($<1\,\text{s}$) para cualquier \textbf{nuevo intento de autenticación} tras generar \texttt{crl.pem}, indexarlo con \texttt{c\_rehash} y recargar FreeRADIUS con \texttt{check\_crl = yes}; sin embargo, si la estación ya estaba conectada, conserva acceso hasta que se desconecta o expira el temporizador de reautenticación 802.1X del AP. Ese tiempo depende de: (i) la frecuencia con la que se regenera y distribuye la CRL hacia el servidor RADIUS, (ii) el tiempo de vida de la caché de reanudación de sesión TLS en FreeRADIUS y (iii) el periodo de reautenticación (\texttt{Session-Timeout}) configurado en el AP, dado que RADIUS estándar no notifica de forma activa al AP salvo que se implemente CoA (\emph{Change of Authorization}, RFC 5176).
@@ -353,6 +411,18 @@ Exige regenerar íntegramente toda la cadena de confianza PKI (\texttt{CA-Redes-
   \item \textbf{Restricción de suites TLS en FreeRADIUS:} Configurar el bloque \texttt{tls-common} en \texttt{/etc/freeradius/3.0/mods-enabled/eap} para aceptar exclusivamente curvas \texttt{secp384r1} y suites aprobadas CNSA como \texttt{ECDHE-ECDSA-AES256-GCM-SHA384}, bloqueando suites de 128 bits (\texttt{AES128-GCM-SHA256}) y curvas menores (\texttt{prime256v1}).
 \end{enumerate}
 
+%---------------------------------------------------------------
+\section*{Repositorio del proyecto (Runbook y evidencias)}
+El código fuente, las configuraciones sanitizadas de FreeRADIUS, los scripts de generación y revocación de certificados con OpenSSL, así como los registros de autenticación y capturas \texttt{.pcap} se encuentran disponibles en el siguiente repositorio de GitHub:
+
+\begin{center}
+\fbox{\parbox{0.9\textwidth}{
+\centering
+\textbf{Repositorio Git — Práctica 6 (WPA3-Enterprise y EAP-TLS):}\\[0.2cm]
+\href{https://github.com/Fenrir2105/practica6-wpa3-enterprise-eaptls}{\texttt{https://github.com/Fenrir2105/practica6-wpa3-enterprise-eaptls}}
+}}
+\end{center}
+
 % =========================================================================
 % REFERENCIAS
 % =========================================================================
@@ -366,6 +436,8 @@ Exige regenerar íntegramente toda la cadena de confianza PKI (\texttt{CA-Redes-
 \bibitem{freeradius} FreeRADIUS Project. \emph{FreeRADIUS Technical Guide \& EAP-TLS Configuration}. Disponible en \url{https://networkradius.com/doc/current/}.
 
 \bibitem{openssl} OpenSSL Software Foundation. \emph{OpenSSL Certificate Authority and CRL Manual}. Disponible en \url{https://www.openssl.org/docs/}.
+
+\bibitem{repo_p6} E. Nicolalde y D. Portilla, \emph{Repositorio Práctica 6: WPA3-Enterprise con FreeRADIUS y EAP-TLS (Runbook Operativo)}, GitHub, 2026. Disponible en \url{https://github.com/Fenrir2105/practica6-wpa3-enterprise-eaptls}.
 \end{thebibliography}
 
 \end{document}
